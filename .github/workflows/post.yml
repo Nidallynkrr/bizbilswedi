@@ -5,8 +5,10 @@ on:
     # GitHub cron runs in UTC. Stockholm is UTC+1 in winter and UTC+2 in summer,
     # so we wake up at both candidate hours; post.py only publishes when the
     # Stockholm clock is at the slot (12:00 / 20:00) and never twice per slot.
-    - cron: "2 10,11 * * *"   # 12:00 Stockholm
-    - cron: "2 18,19 * * *"   # 20:00 Stockholm
+    # Every 15 minutes around each slot. GitHub often delays or skips single
+    # scheduled runs, so we try repeatedly; post.py posts once per slot.
+    - cron: "7,22,37,52 10-13 * * *"   # around 12:00 Stockholm
+    - cron: "7,22,37,52 18-21 * * *"   # around 20:00 Stockholm
   workflow_dispatch:
     inputs:
       slot:
