@@ -1,0 +1,4 @@
+pillow>=10.0
+fonttools>=4.40
+requests>=2.31
+tzdata

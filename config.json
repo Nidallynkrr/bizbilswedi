@@ -1,0 +1,12 @@
+{
+  "brand_ar": "بيزنس بالسويدي",
+  "handle": "@bizbilswedi",
+  "footer_note": "معلومات عامة · ليست استشارة",
+  "timezone": "Europe/Stockholm",
+  "slots": ["12:00", "20:00"],
+  "early_tolerance_minutes": 20,
+  "late_tolerance_minutes": 180,
+  "disclaimer": "ℹ️ معلومات عامة وليست استشارة قانونية أو ضريبية. القواعد والمبالغ تتغير — تحقّق دائماً من المصدر الرسمي.",
+  "hashtags": "#بيزنس_بالسويدي #السويد #شركات_السويد #ضرائب_السويد #محاسبة #العرب_في_السويد #Sverige #Skatteverket #Bolagsverket #företag",
+  "graph_api_version": "v25.0"
+}
