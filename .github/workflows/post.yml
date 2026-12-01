@@ -9,6 +9,11 @@ on:
     # scheduled runs, so we try repeatedly; post.py posts once per slot.
     - cron: "7,22,37,52 10-13 * * *"   # around 12:00 Stockholm
     - cron: "7,22,37,52 18-21 * * *"   # around 20:00 Stockholm
+  push:
+    # A commit that touches trigger/ (made by the daily scheduled task) runs
+    # the poster immediately; post.py still decides the slot from the clock.
+    branches: [main]
+    paths: ["trigger/**"]
   workflow_dispatch:
     inputs:
       slot:
