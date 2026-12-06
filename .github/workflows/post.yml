@@ -8,7 +8,7 @@ on:
     # Every 15 minutes around each slot. GitHub often delays or skips single
     # scheduled runs, so we try repeatedly; post.py posts once per slot.
     - cron: "7,22,37,52 10-13 * * *"   # around 12:00 Stockholm
-    - cron: "7,22,37,52 18-21 * * *"   # around 20:00 Stockholm
+    - cron: "7,22,37,52 18-21 * * *"   # around 20:00 Stockholm (+ 21:00 reels Thu/Fri/Sun)
   push:
     # A commit that touches trigger/ (made by the daily scheduled task) runs
     # the poster immediately; post.py still decides the slot from the clock.
@@ -17,11 +17,15 @@ on:
   workflow_dispatch:
     inputs:
       slot:
-        description: "Post now for this slot (12:00 or 20:00). Leave empty to follow the clock."
+        description: "Post now for this slot (12:00 / 20:00, or 21:00 for a reel). Leave empty to follow the clock."
         required: false
         default: ""
       dry_run:
         description: "Dry run (render + print, do not publish)"
+        type: boolean
+        default: false
+      test_reel:
+        description: "Upload the next reel to Facebook + Instagram WITHOUT publishing (checks permissions)"
         type: boolean
         default: false
 
@@ -55,6 +59,7 @@ jobs:
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           FORCE_SLOT: ${{ github.event.inputs.slot }}
           DRY_RUN: ${{ github.event.inputs.dry_run }}
+          REEL_TEST: ${{ github.event.inputs.test_reel }}
         run: python post.py
 
       - name: Save posting log
