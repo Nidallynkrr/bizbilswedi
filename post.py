@@ -123,7 +123,8 @@ def rupload(url, token, video):
     """Binary upload to Meta's resumable upload host (Facebook + Instagram)."""
     data = video.read_bytes()
     r = requests.post(url, data=data, timeout=600, headers={
-        "Authorization": f"OAuth {token}", "offset": "0", "file_size": str(len(data))})
+        "Authorization": f"OAuth {token}", "offset": "0", "file_size": str(len(data)),
+        "Content-Type": "application/octet-stream"})
     try:
         body = r.json()
     except ValueError:
@@ -190,13 +191,33 @@ def fb_reel(token, page_id, video, caption, publish=True):
     return vid
 
 
-def ig_reel(token, ig_id, video, caption, publish=True):
-    c = graph("POST", f"{ig_id}/media",
-              data={"media_type": "REELS", "upload_type": "resumable", "caption": caption,
-                    "share_to_feed": "true", "access_token": token})
-    cid = c["id"]
-    url = c.get("uri") or f"https://rupload.facebook.com/ig-api-upload/{VER}/{cid}"
-    rupload(url, token, video)
+def fb_video_url(token, video_id, tries=24):
+    """Public CDN URL of a video uploaded to the Page (used as Instagram fallback)."""
+    for _ in range(tries):
+        info = graph("GET", video_id, params={"fields": "source", "access_token": token})
+        if info.get("source"):
+            return info["source"]
+        time.sleep(5)
+    raise RuntimeError(f"Facebook video {video_id} has no source URL yet")
+
+
+def ig_reel(token, ig_id, video, caption, publish=True, fb_video_id=None):
+    """Upload the file directly (resumable). If Instagram rejects that, let it
+    fetch the copy already uploaded to Facebook instead (video_url)."""
+    base = {"media_type": "REELS", "caption": caption, "share_to_feed": "true",
+            "access_token": token}
+    try:
+        c = graph("POST", f"{ig_id}/media", data={**base, "upload_type": "resumable"})
+        cid = c["id"]
+        url = c.get("uri") or f"https://rupload.facebook.com/ig-api-upload/{VER}/{cid}"
+        rupload(url, token, video)
+    except Exception as exc:  # noqa: BLE001
+        if not fb_video_id:
+            raise
+        print(f"Instagram direct upload failed ({exc}); using the Facebook copy instead")
+        c = graph("POST", f"{ig_id}/media",
+                  data={**base, "video_url": fb_video_url(token, fb_video_id)})
+        cid = c["id"]
     ig_wait(token, cid, tries=60, pause=6)          # video processing: up to 6 min
     if not publish:
         return cid
@@ -305,15 +326,18 @@ def handle_reel(now, slot, state, dry, test):
     ig_id = os.getenv("IG_USER_ID", "").strip()
 
     if test:
-        errors = []
-        for name, fn, target in (("Facebook", fb_reel, page_id), ("Instagram", ig_reel, ig_id)):
-            if not target:
-                continue
+        errors, fb_vid = [], None
+        try:
+            fb_vid = fb_reel(token, page_id, video, caption, publish=False)
+            print("REEL TEST Facebook OK: uploaded, NOT published")
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"REEL TEST Facebook: {exc}")
+        if ig_id:
             try:
-                fn(token, target, video, caption, publish=False)
-                print(f"REEL TEST {name} OK: uploaded and processed, NOT published")
+                ig_reel(token, ig_id, video, caption, publish=False, fb_video_id=fb_vid)
+                print("REEL TEST Instagram OK: uploaded and processed, NOT published")
             except Exception as exc:  # noqa: BLE001
-                errors.append(f"REEL TEST {name}: {exc}")
+                errors.append(f"REEL TEST Instagram: {exc}")
         for e in errors:
             print("::error::" + e)
         return 1 if errors else 0
@@ -333,7 +357,8 @@ def handle_reel(now, slot, state, dry, test):
         entry["ig_id"] = "skipped"
     elif not entry.get("ig_id"):
         try:
-            entry["ig_id"] = ig_reel(token, ig_id, video, caption)
+            entry["ig_id"] = ig_reel(token, ig_id, video, caption,
+                                     fb_video_id=entry.get("fb_id"))
             print("Instagram reel OK:", entry["ig_id"])
         except Exception as exc:  # noqa: BLE001
             errors.append(f"Instagram reel: {exc}")
