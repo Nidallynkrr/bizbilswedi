@@ -165,12 +165,13 @@ def el_note(text):
     return img
 
 
-def el_vs_head():
+def el_vs_head(labels=None):
+    right_lbl, left_lbl = labels or ("الشركة الفردية", "الشركة المساهمة")
     img, d = element(70)
     colw = (CONTENT_W - 30) // 2
     f = font("ExtraBold", 40)
-    draw_text(d, (RIGHT - colw // 2, 8), "الشركة الفردية", f, MUTED, anchor="ma")
-    draw_text(d, (MARGIN + colw // 2, 8), "الشركة المساهمة", f, MUTED, anchor="ma")
+    draw_text(d, (RIGHT - colw // 2, 8), right_lbl, f, MUTED, anchor="ma")
+    draw_text(d, (MARGIN + colw // 2, 8), left_lbl, f, MUTED, anchor="ma")
     return img
 
 
@@ -211,7 +212,7 @@ def build_scene(reel, sc):
             els.append(el_note(sc["note"]))
             gaps.append(46)
     elif t == "vs":
-        els = [el_text(sc["title"], font("ExtraBold", 72), WHITE, align="center"), el_vs_head()]
+        els = [el_text(sc["title"], font("ExtraBold", 72), WHITE, align="center"), el_vs_head(reel.get("vs_labels"))]
         gaps = [50, 20]
         right, left = el_vs_col(sc["right"], "right"), el_vs_col(sc["left"], "left")
         h = max(right.height, left.height)
