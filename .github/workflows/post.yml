@@ -24,6 +24,10 @@ on:
         description: "Dry run (render + print, do not publish)"
         type: boolean
         default: false
+      schedule_reels:
+        description: "Schedule all remaining reels natively on the Facebook Page (Instagram still posts at 21:00)"
+        type: boolean
+        default: false
       test_reel:
         description: "Upload the next reel to Facebook + Instagram WITHOUT publishing (checks permissions)"
         type: boolean
@@ -60,6 +64,7 @@ jobs:
           FORCE_SLOT: ${{ github.event.inputs.slot }}
           DRY_RUN: ${{ github.event.inputs.dry_run }}
           REEL_TEST: ${{ github.event.inputs.test_reel }}
+          SCHEDULE_REELS: ${{ github.event.inputs.schedule_reels }}
         run: python post.py
 
       - name: Save posting log

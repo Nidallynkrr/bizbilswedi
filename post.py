@@ -13,6 +13,8 @@ Environment:
   IG_USER_ID       id of the Instagram professional account linked to the Page
   FORCE_SLOT       optional "12:00"/"20:00"/"21:00" – post now for that slot
   DRY_RUN          "1"/"true" – render and print, do not call Meta
+  SCHEDULE_REELS   "1"/"true" – schedule all remaining reels natively on the
+                   Facebook Page (Instagram still goes out at slot time)
   REEL_TEST        "1"/"true" – upload the next reel to Facebook and Instagram
                    but do NOT publish it (checks token + permissions + video)
 """
@@ -168,7 +170,7 @@ def post_instagram(token, ig_id, image_url, caption):
 
 
 # ---------------------------------------------------------------- reels
-def fb_reel(token, page_id, video, caption, publish=True):
+def fb_reel(token, page_id, video, caption, publish=True, schedule_at=None):
     start = graph("POST", f"{page_id}/video_reels",
                   data={"upload_phase": "start", "access_token": token})
     vid = start["video_id"]
@@ -176,9 +178,11 @@ def fb_reel(token, page_id, video, caption, publish=True):
     rupload(url, token, video)
     if not publish:
         return vid
-    graph("POST", f"{page_id}/video_reels",
-          data={"upload_phase": "finish", "video_id": vid, "video_state": "PUBLISHED",
-                "description": caption, "access_token": token})
+    finish = {"upload_phase": "finish", "video_id": vid, "video_state": "PUBLISHED",
+              "description": caption, "access_token": token}
+    if schedule_at:  # native Facebook scheduling (shows under "Scheduled" in Meta Business Suite)
+        finish.update(video_state="SCHEDULED", scheduled_publish_time=str(int(schedule_at.timestamp())))
+    graph("POST", f"{page_id}/video_reels", data=finish)
     # processing is asynchronous – watch it for a while so errors show up in the log
     for _ in range(36):
         st = graph("GET", vid, params={"fields": "status", "access_token": token}).get("status", {})
@@ -347,6 +351,8 @@ def handle_reel(now, slot, state, dry, test):
                  "at": now.isoformat(timespec="seconds")}
         state["log"].append(entry)
     errors = []
+    if entry.get("fb_id") and entry.get("fb_scheduled"):
+        print("Facebook reel OK (scheduled in advance on the Page):", entry["fb_id"])
     if not entry.get("fb_id"):
         try:
             entry["fb_id"] = fb_reel(token, page_id, video, caption)
@@ -376,11 +382,58 @@ def handle_reel(now, slot, state, dry, test):
     return 1 if errors else 0
 
 
+def schedule_reels(now, state, dry):
+    """Upload every remaining reel to Facebook as a natively scheduled reel, one per
+    upcoming reel slot (config reel_slots). Each one is logged under its slot, so at
+    slot time post.py only publishes it to Instagram (the IG API cannot schedule)."""
+    reels = load_reels()
+    taken = {e.get("reel_id") for e in state["log"] if e.get("kind") == "reel" and e.get("fb_id")}
+    queue = [r for r in reels if r["id"] not in taken]
+    token, page_id = os.getenv("META_PAGE_TOKEN"), os.getenv("FB_PAGE_ID")
+    errors, day = [], now.date()
+    while queue and (day - now.date()).days < 60:
+        for rs in CONFIG.get("reel_slots", []):
+            if DAYS[day.weekday()] not in rs["days"] or not queue:
+                continue
+            hh, mm = map(int, rs["time"].split(":"))
+            when = datetime(day.year, day.month, day.day, hh, mm, tzinfo=now.tzinfo)
+            if when < now + timedelta(minutes=30):
+                continue
+            slot_key = f"{day:%Y-%m-%d} {rs['time']} reel"
+            if any(e["slot"] == slot_key for e in state["log"]):
+                continue
+            reel = queue.pop(0)
+            if reel.get("expires") and f"{day:%Y-%m-%d}" > reel["expires"]:
+                continue
+            print(f"Scheduling reel #{reel['id']} – {reel['hook']} for {when:%a %Y-%m-%d %H:%M} Stockholm")
+            if dry:
+                continue
+            try:
+                vid = fb_reel(token, page_id, reel_video(reel), build_caption(reel), schedule_at=when)
+                state["log"].append({"slot": slot_key, "kind": "reel", "reel_id": reel["id"],
+                                     "at": now.isoformat(timespec="seconds"),
+                                     "fb_id": vid, "fb_scheduled": when.isoformat()})
+                save_state(state)
+                print("Facebook reel SCHEDULED OK:", vid)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"Facebook schedule reel #{reel['id']}: {exc}")
+                queue.insert(0, reel)
+                break
+        if errors:
+            break
+        day += timedelta(days=1)
+    for e in errors:
+        print("::error::" + e)
+    return 1 if errors else 0
+
+
 def main():
     tz = ZoneInfo(CONFIG["timezone"])
     now = datetime.now(tz)
     dry = truthy(os.getenv("DRY_RUN", ""))
     test = truthy(os.getenv("REEL_TEST", ""))
+    if truthy(os.getenv("SCHEDULE_REELS", "")):
+        return schedule_reels(now, load_state(), dry)
     if test:
         reel_slot = (CONFIG.get("reel_slots") or [{"time": "21:00"}])[0]["time"]
         return handle_reel(now, reel_slot, load_state(), dry, test=True)
